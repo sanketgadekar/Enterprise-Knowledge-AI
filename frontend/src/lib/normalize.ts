@@ -36,7 +36,9 @@ export function normalizeSources(value: unknown): SourceRef[] {
       const title = pickString(item, SOURCE_TITLE_KEYS) ?? "Source";
       const snippet = pickString(item, SOURCE_SNIPPET_KEYS);
       const page = typeof item.page === "number" ? `Page ${item.page}` : undefined;
-      out.push({ title, snippet: snippet && snippet !== title ? snippet : undefined, meta: page });
+      const citation = pickString(item, ["citation"]);
+      const meta = [citation, page].filter(Boolean).join(" / ") || undefined;
+      out.push({ title, snippet: snippet && snippet !== title ? snippet : undefined, meta });
     }
   }
   return out;

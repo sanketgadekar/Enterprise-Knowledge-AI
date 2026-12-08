@@ -151,6 +151,19 @@ export const deleteChatSession = (sessionId: string) =>
   apiRequest<unknown>(`/api/backend/chat/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
 
 // ---------------------------------------------------------------- documents
+export interface StoredDocument {
+  id: string;
+  filename: string;
+  status: "pending" | "processing" | "completed" | "failed";
+  created_at: string;
+}
+
+export const listDocuments = (signal?: AbortSignal) =>
+  apiRequest<StoredDocument[]>("/api/backend/ingest/documents", { signal });
+
+export const deleteDocument = (documentId: string) =>
+  apiRequest<unknown>(`/api/backend/ingest/documents/${encodeURIComponent(documentId)}`, { method: "DELETE" });
+
 /**
  * Multipart upload with progress. Uses XMLHttpRequest because fetch() cannot report
  * upload progress. The FormData field is named `file` (verified); no Content-Type

@@ -2,12 +2,32 @@
 import os
 import pickle
 import tempfile
+from asyncio import to_thread
+from functools import wraps
+from threading import Lock
 from typing import List, Dict, Any
 
 import faiss
 import numpy as np
 
 from vector_store.base import BaseVectorStore
+
+
+# A worker must read or replace both files without another local worker
+# changing one between those operations.
+_index_lock = Lock()
+
+
+def _run_index_operation(method):
+    @wraps(method)
+    async def run(*args, **kwargs):
+        def operation():
+            with _index_lock:
+                return method(*args, **kwargs)
+
+        return await to_thread(operation)
+
+    return run
 
 
 class FAISSVectorStore(BaseVectorStore):
@@ -134,7 +154,8 @@ class FAISSVectorStore(BaseVectorStore):
     # Add documents
     # --------------------------------------------------
 
-    async def add_documents(
+    @_run_index_operation
+    def add_documents(
         self,
         namespace: str,
         embeddings: List[List[float]],
@@ -168,14 +189,10 @@ class FAISSVectorStore(BaseVectorStore):
                 "Repair the index before adding documents."
             )
 
-        # Create updated copies so metadata and vectors stay aligned.
-        updated_index = faiss.clone_index(index)
-        updated_index.add(vectors)
-
-        updated_metadata = list(metadata_store)
+        index.add(vectors)
 
         for document_text, metadata in zip(documents, metadatas):
-            updated_metadata.append(
+            metadata_store.append(
                 {
                     "document": document_text,
                     "metadata": metadata,
@@ -184,15 +201,16 @@ class FAISSVectorStore(BaseVectorStore):
 
         self._replace_index_and_metadata(
             namespace,
-            updated_index,
-            updated_metadata,
+            index,
+            metadata_store,
         )
 
     # --------------------------------------------------
     # Similarity search
     # --------------------------------------------------
 
-    async def similarity_search(
+    @_run_index_operation
+    def similarity_search(
         self,
         namespace: str,
         query_embedding: List[float],
@@ -261,7 +279,8 @@ class FAISSVectorStore(BaseVectorStore):
     # Permanently delete one document's vectors
     # --------------------------------------------------
 
-    async def delete_by_document(
+    @_run_index_operation
+    def delete_by_document(
         self,
         namespace: str,
         document_id: str,
@@ -326,7 +345,8 @@ class FAISSVectorStore(BaseVectorStore):
     # Delete an entire company namespace
     # --------------------------------------------------
 
-    async def delete_namespace(self, namespace: str) -> None:
+    @_run_index_operation
+    def delete_namespace(self, namespace: str) -> None:
         """
         Delete a company's complete FAISS index directory.
 

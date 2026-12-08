@@ -1,12 +1,14 @@
+from asyncio import to_thread
 from pathlib import Path
+from uuid import UUID
 
 from pypdf import PdfReader
+from sqlalchemy import select
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from db.session import async_session_maker
-from db.models import Document, DocumentChunk
+from core.config import settings
 from core.text_splitter import simple_chunk_text
+from db.models import Document, DocumentChunk
+from db.session import async_session_maker
 from embeddings.factory import get_embedding_model
 from vector_store.factory import get_vector_store
 
@@ -25,7 +27,7 @@ def extract_document_text(file_path: str) -> str:
             page_text = page.extract_text() or ""
             pages.append(page_text)
 
-        return "\n".join(pages)
+        return "\n\n".join(pages)
 
     elif extension in {".txt", ".md", ".csv"}:
         return path.read_text(encoding="utf-8-sig")
@@ -40,13 +42,15 @@ def extract_document_text(file_path: str) -> str:
 class IngestionService:
 
     @staticmethod
-    async def process_document(document_id: str):
+    async def process_document(document_id: UUID):
 
         async with async_session_maker() as db:
 
-            document = await db.get(Document, document_id)
+            document = await db.scalar(
+                select(Document).where(Document.id == document_id).with_for_update()
+            )
 
-            if not document:
+            if not document or document.status != "pending":
                 return
 
             try:
@@ -55,7 +59,7 @@ class IngestionService:
                 await db.commit()
 
                 # 2. Extract actual text from the file
-                text = extract_document_text(document.file_path)
+                text = await to_thread(extract_document_text, document.file_path)
 
                 if not text.strip():
                     raise ValueError(
@@ -64,14 +68,19 @@ class IngestionService:
                     )
 
                 # 3. Split extracted text into chunks
-                chunks = simple_chunk_text(text)
+                chunks = simple_chunk_text(
+                    text, settings.chunk_size, settings.chunk_overlap
+                )
 
                 if not chunks:
                     raise ValueError(
                         "Text splitting produced no chunks."
                     )
 
-                # 4. Store text chunks in PostgreSQL
+                # 4. Generate embeddings before opening the write transaction
+                embeddings = await get_embedding_model().embed_documents(chunks)
+
+                # 5. Flush the chunks to obtain their IDs for FAISS
                 chunk_objects = []
 
                 for idx, chunk_text in enumerate(chunks):
@@ -84,20 +93,7 @@ class IngestionService:
                     chunk_objects.append(chunk)
 
                 db.add_all(chunk_objects)
-                await db.commit()
-
-                # Retrieve generated database IDs
-                for chunk in chunk_objects:
-                    await db.refresh(chunk)
-
-                # 5. Generate embeddings from extracted text chunks
-                embedding_model = get_embedding_model()
-
-                texts = [chunk.content for chunk in chunk_objects]
-
-                embeddings = await embedding_model.embed_documents(
-                    texts
-                )
+                await db.flush()
 
                 # 6. Store embeddings in FAISS
                 # Keep each company's vectors isolated
@@ -108,7 +104,7 @@ class IngestionService:
                 await vector_store.add_documents(
                     namespace=namespace,
                     embeddings=embeddings,
-                    documents=texts,
+                    documents=chunks,
                     metadatas=[
                         {
                             "chunk_id": str(chunk.id),

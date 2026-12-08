@@ -6,6 +6,8 @@ describe("resolveProxyRoute (allow-list)", () => {
     expect(resolveProxyRoute("GET", ["users"])?.backendPath).toBe("/users/");
     expect(resolveProxyRoute("POST", ["users"])?.backendPath).toBe("/users/");
     expect(resolveProxyRoute("POST", ["ingest", "upload"])?.backendPath).toBe("/ingest/upload");
+    expect(resolveProxyRoute("GET", ["ingest", "documents"])?.backendPath).toBe("/ingest/documents");
+    expect(resolveProxyRoute("DELETE", ["ingest", "documents", "abc"])?.backendPath).toBe("/ingest/documents/abc");
     expect(resolveProxyRoute("POST", ["chat"])?.backendPath).toBe("/chat/");
     expect(resolveProxyRoute("GET", ["chat", "sessions"])?.backendPath).toBe("/chat/sessions");
     expect(resolveProxyRoute("DELETE", ["chat", "sessions", "abc"])?.backendPath).toBe("/chat/sessions/abc");

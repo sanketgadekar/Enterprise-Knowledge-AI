@@ -7,7 +7,12 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { uploadDocument } from "@/lib/api-client";
+import {
+  uploadDocument,
+  listDocuments,
+  deleteDocument,
+  type StoredDocument,
+} from "@/lib/api-client";
 import { permissionMessage } from "@/lib/auth";
 import { ApiError } from "@/lib/errors";
 import { pickString } from "@/lib/normalize";
@@ -80,6 +85,7 @@ export function DocumentsView() {
       try {
         const { data } = await uploadDocument(item.file, (f) => patch(item.id, { progress: f }));
         patch(item.id, { status: "success", progress: 1, note: pickString(data, ["message", "status", "detail"]) });
+        await refreshDocuments();
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
           patch(item.id, { status: "error", error: "Upload cancelled." });
@@ -98,6 +104,68 @@ export function DocumentsView() {
   const remove = (id: string) => setItems((cur) => cur.filter((i) => i.id !== id));
   const clearDone = () => setItems((cur) => cur.filter((i) => i.status !== "success"));
   const doneCount = items.filter((i) => i.status === "success").length;
+  
+const [storedDocuments, setStoredDocuments] =
+  React.useState<StoredDocument[]>([]);
+const [documentsLoading, setDocumentsLoading] =
+  React.useState(true);
+const [documentsError, setDocumentsError] =
+  React.useState("");
+const [deletingId, setDeletingId] =
+  React.useState<string | null>(null);
+const [deleteError, setDeleteError] =
+  React.useState("");
+
+const refreshDocuments = React.useCallback(async () => {
+  try {
+    const docs = await listDocuments();
+    setStoredDocuments(docs);
+    setDocumentsError("");
+  } catch (err) {
+    setDocumentsError(
+      err instanceof Error
+        ? err.message
+        : "Could not load stored documents."
+    );
+  } finally {
+    setDocumentsLoading(false);
+  }
+}, []);
+
+React.useEffect(() => {
+  void refreshDocuments();
+}, [refreshDocuments]);
+
+const handleDeleteStoredDocument = async (
+  document: StoredDocument,
+) => {
+  const confirmed = window.confirm(
+    `Permanently delete "${document.filename}"?\n\n` +
+    "This removes the uploaded file and its searchable vectors."
+  );
+
+  if (!confirmed || deletingId) return;
+
+  setDeletingId(document.id);
+  setDeleteError("");
+
+  try {
+    await deleteDocument(document.id);
+
+    setStoredDocuments((current) =>
+      current.filter((doc) => doc.id !== document.id)
+    );
+  } catch (err) {
+    setDeleteError(
+      err instanceof Error
+        ? err.message
+        : "Deletion failed. Please try again."
+    );
+  } finally {
+    setDeletingId(null);
+  }
+};
+
 
   return (
     <PageContainer>
@@ -106,6 +174,88 @@ export function DocumentsView() {
         description="Upload company documents so the AI assistant can answer questions from them."
         breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Documents" }]}
       />
+      
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle>Stored documents</CardTitle>
+          <CardDescription>
+            Manage uploaded documents and permanently remove their
+            files and searchable vector data.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent>
+          {documentsLoading ? (
+            <p className="text-sm text-muted-foreground">
+              Loading documents...
+            </p>
+          ) : documentsError ? (
+            <div>
+              <p role="alert" className="text-sm text-destructive">
+                {documentsError}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={() => {
+                  setDocumentsLoading(true);
+                  void refreshDocuments();
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : storedDocuments.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No uploaded documents found.
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {storedDocuments.map((doc) => {
+                const processing =
+                  doc.status === "pending" ||
+                  doc.status === "processing";
+
+                return (
+                  <li
+                    key={doc.id}
+                    className="flex flex-wrap items-center justify-between
+                              gap-3 rounded-lg border p-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">
+                        {doc.filename}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Status: {doc.status}
+                      </p>
+                    </div>
+
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      loading={deletingId === doc.id}
+                      disabled={processing || deletingId !== null}
+                      onClick={() => void handleDeleteStoredDocument(doc)}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden />
+                      Delete permanently
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {deleteError && (
+            <p role="alert" className="mt-3 text-sm text-destructive">
+              {deleteError}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
 
       <Alert tone="info" title="Uploaded does not always mean searchable" className="mb-6">
         A successful upload means the server accepted the file. The API doesn&apos;t report when processing and indexing finish, so allow a little time before asking about a new document.

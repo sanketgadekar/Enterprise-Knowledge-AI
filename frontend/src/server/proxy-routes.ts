@@ -25,6 +25,12 @@ export function resolveProxyRoute(method: string, segments: string[]): ResolvedR
     return { backendPath: "/users/", query: [], body: true, timeoutMs: 30_000 };
   if (key === "ingest/upload" && m === "POST")
     return { backendPath: "/ingest/upload", query: [], body: true, timeoutMs: 10 * 60_000 };
+  if (key === "ingest/documents" && m === "GET")
+    return { backendPath: "/ingest/documents", query: [], body: false, timeoutMs: 30_000 };
+  if (m === "DELETE" && segments.length === 3 && segments[0] === "ingest" && segments[1] === "documents" && segments[2]) {
+    const id = encodeURIComponent(segments[2]);
+    return { backendPath: `/ingest/documents/${id}`, query: [], body: false, timeoutMs: 30_000 };
+  }
   if (key === "chat" && m === "POST")
     return { backendPath: "/chat/", query: ["query", "session_id"], body: false, timeoutMs: 3 * 60_000 };
   if (key === "chat/sessions" && m === "GET")

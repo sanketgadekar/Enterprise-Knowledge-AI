@@ -1,41 +1,28 @@
-from typing import List
-import asyncio
+from asyncio import to_thread
+from threading import Lock
 
 from embeddings.models import BaseEmbeddingModel
 
 
 class LocalEmbeddingModel(BaseEmbeddingModel):
-    """
-    Local embedding model using SentenceTransformers.
-    Lazy loads model to avoid torch import during app startup.
-    """
+    """Load the shared SentenceTransformers model on first use."""
 
     def __init__(self, model_name: str = "all-MiniLM-L6-v2"):
         self.model_name = model_name
-        self._model = None  # Lazy init
+        self._model = None
+        self._load_lock = Lock()
 
-    def _get_model(self):
-        if self._model is None:
-            from sentence_transformers import SentenceTransformer
-            self._model = SentenceTransformer(self.model_name)
-        return self._model
+    def _encode(self, texts: list[str]) -> list[list[float]]:
+        with self._load_lock:
+            if self._model is None:
+                from sentence_transformers import SentenceTransformer
 
-    async def embed_documents(self, texts: List[str]) -> List[List[float]]:
-        loop = asyncio.get_event_loop()
-        model = self._get_model()
+                self._model = SentenceTransformer(self.model_name)
 
-        embeddings = await loop.run_in_executor(
-            None,
-            lambda: model.encode(texts, convert_to_numpy=True).tolist()
-        )
-        return embeddings
+        return self._model.encode(texts, convert_to_numpy=True).tolist()
 
-    async def embed_query(self, text: str) -> List[float]:
-        loop = asyncio.get_event_loop()
-        model = self._get_model()
+    async def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return await to_thread(self._encode, texts)
 
-        embedding = await loop.run_in_executor(
-            None,
-            lambda: model.encode([text], convert_to_numpy=True)[0].tolist()
-        )
-        return embedding
+    async def embed_query(self, text: str) -> list[float]:
+        return (await self.embed_documents([text]))[0]

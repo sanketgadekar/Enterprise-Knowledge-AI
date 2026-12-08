@@ -164,12 +164,25 @@ docker-compose up --build
 
 > Full interactive API docs available at `/docs` once the backend is running (FastAPI Swagger UI).
 
+## Retrieval and citation updates
+
+From `backend/`, run `alembic upgrade head` before deploying the updated backend.
+The migration adds a PostgreSQL full-text index and saves citations with new chat
+replies. Existing document chunks can be searched immediately. New ingestion uses
+`CHUNK_SIZE` and `CHUNK_OVERLAP` and prefers paragraph and sentence boundaries.
+
+The backend combines PostgreSQL keyword results with FAISS semantic results.
+Chat replies link cited passages to their document names and excerpts.
+
+Run the backend regression suite with `python -m unittest discover -v` from
+`backend/`. Set `RUN_POSTGRES_TESTS=1` to include the retrieval and chat integration
+checks against the configured PostgreSQL connection using temporary tables.
+
 ## Roadmap / Ideas for Improvement
 
 - [ ] Add support for additional document formats (PDF tables, scanned docs via OCR)
 - [ ] Streaming responses in the chat UI
 - [ ] Admin analytics dashboard (usage, query volume per company)
-- [ ] Hybrid search (keyword + semantic)
 - [ ] Rate limiting per tenant
 
 ## License

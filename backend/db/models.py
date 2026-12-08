@@ -11,8 +11,9 @@ from sqlalchemy import (
     Index,
     Enum as SqlEnum,
     Text,
+    text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import relationship
 
 from db.session import Base
@@ -142,6 +143,11 @@ class DocumentChunk(Base):
     __table_args__ = (
         Index("idx_chunk_company", "company_id"),
         Index("idx_chunk_document", "document_id"),
+        Index(
+            "ix_document_chunks_search",
+            text("to_tsvector('english'::regconfig, content)"),
+            postgresql_using="gin",
+        ),
     )
 
 
@@ -180,7 +186,12 @@ class ChatMessage(Base):
 
     role = Column(String(20), nullable=False)  # "user" | "assistant"
     content = Column(Text, nullable=False)
+    sources = Column(JSONB, nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     session = relationship("ChatSession", back_populates="messages")
+
+    __table_args__ = (
+        Index("ix_chat_messages_session_created", "session_id", "created_at"),
+    )
